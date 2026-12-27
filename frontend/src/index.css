@@ -1,0 +1,441 @@
+.login-box {
+  position: relative;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+.login-theme {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+}
+
+.login-form {
+  width: 100%;
+  max-width: 360px;
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--card);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+
+.login-title {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text);
+}
+
+.login-form input {
+  padding: 12px 14px;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.login-form input::placeholder {
+  color: var(--muted);
+}
+
+.login-form input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.login-form button {
+  margin-top: 6px;
+  padding: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.05s;
+}
+
+.login-form button:hover {
+  background: var(--accent-hover);
+}
+
+.login-form button:active {
+  transform: translateY(1px);
+}
+
+.login-form button:disabled {
+  background: var(--accent-disabled);
+  cursor: not-allowed;
+}
+.home-box {
+  display: flex;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.table-box {
+  flex: 1;
+  min-width: 0;          /* чтобы широкая таблица не распирала контейнер */
+  padding: 20px;
+  overflow: auto;
+}
+
+.settings-panel {
+  flex: 0 0 0;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 20px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow: hidden;
+  background: var(--card);
+  border-left: 1px solid var(--border);
+  visibility: hidden;      /* закрытая панель не попадает в Tab */
+  transition: flex-basis 0.25s ease, min-width 0.25s ease, padding 0.25s ease, visibility 0s 0.25s;
+}
+
+.settings-panel.open {
+  flex-basis: 15%;
+  min-width: 180px;
+  padding: 20px 16px;
+  visibility: visible;
+  transition: flex-basis 0.25s ease, min-width 0.25s ease, padding 0.25s ease, visibility 0s;
+}
+
+.toolbar {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  height: 36px;
+  padding: 0 8px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.icon-btn:hover { color: var(--text); background: var(--input-bg); }
+.icon-btn[aria-expanded='true'] { color: var(--accent); }
+.icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--focus-ring); }
+.profile-box {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.avatar {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: #fff;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.profile-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;            /* нужно, чтобы работало многоточие */
+}
+.profile-box {
+  align-self: stretch;
+  width: 100%;
+  box-sizing: border-box;   /* чтобы padding и рамка не вылезали за 100% */
+  /* остальное без изменений */
+}
+.username {
+  max-width: 100%;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  
+  color: var(--accent);
+  background: var(--focus-ring);
+  border-radius: 999px;
+}
+
+.role[data-role='admin'] {
+  color: #ffffff;
+  background: #005d02ba;
+}
+.role[data-role='claude'] {
+  color: #ffffff;
+  background: #b06701eb;
+}
+.role[data-role='user'] {
+  color: #ffffff;
+  background: #363535ba;
+}
+.role[data-role='temp-admin'] {
+  color: #ffffff;
+  background: #a78300ba;
+}
+:root {
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+html {
+  font-family: var(--font);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+.users {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;           /* чтобы список мог скроллиться внутри панели */
+}
+
+.title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.user-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.user-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.05s;
+}
+
+.user-btn:hover {
+  background: var(--input-bg);
+  border-color: var(--accent);
+}
+
+.user-btn:active {
+  transform: translateY(1px);
+}
+
+.user-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+  border-color: var(--accent);
+}
+
+.user-avatar {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+}
+
+.user-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;            /* нужно для многоточия */
+}
+
+.user-name {
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.user-role {
+  font-size: 11px;
+  color: var(--muted);
+}
+.import-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  background: #107c41;          /* фирменный зелёный Excel */
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.05s;
+}
+
+.import-btn:hover { background: #0c6a37; }
+.import-btn:active { transform: translateY(1px); }
+
+.import-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(16, 124, 65, 0.35);
+}
+
+.import-icon {
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+.home-box { height: 100vh; }          /* было min-height */
+.table-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;                          /* на весь экран, как лист Excel */
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.modal {
+  width: 100%;
+  max-width: 380px;
+  box-sizing: border-box;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+.modal-title { margin: 0; font-size: 18px; font-weight: 600; }
+.modal-sub { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.modal label { font-size: 13px; color: var(--muted); }
+
+.modal input {
+  padding: 11px 14px;
+  font-size: 15px;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.modal input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.modal input.invalid { border-color: #dc2626; }
+.modal-error { margin: 0; font-size: 13px; color: #dc2626; }
+
+.modal-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.modal-btn {
+  padding: 9px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.toolbar-box{
+  align-items: flex-start;
+}
+
+.modal-btn:hover { background: var(--input-bg); }
+.modal-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.modal-btn.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+.modal-btn.primary:hover { background: var(--accent-hover); }
+
+.modal-btn.danger { margin-right: auto; color: #dc2626; }
