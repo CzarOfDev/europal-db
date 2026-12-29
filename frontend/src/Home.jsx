@@ -22,7 +22,7 @@ const handleSaved = (id, edit_until) =>
     useEffect(()=>{
         const getData = async()=>{
             try{
-                const res = await fetch('http://localhost:3000/users',{
+                const res = await fetch('/api/users',{
                     method:'GET',
                     credentials:'include'
                 })
@@ -48,7 +48,7 @@ const handleSaved = (id, edit_until) =>
     form.append('file', file)
 
     try {
-        const res = await fetch('http://localhost:3000/import', {
+        const res = await fetch('/api/import', {
         method: 'POST',
         credentials: 'include',
         body: form,

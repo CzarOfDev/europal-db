@@ -178,212 +178,211 @@ app.patch('/users/:id/edit-until', async (req, res) => {
 })
 
 // ---------- права и редактирование ----------
-
 const FIELDS = {
-  date: 'date',
-  recipient: 'text',
-  supplier: 'text',
-  city: 'text',
-  carrier: 'text',
-  overage: 'bool',
-  trip_paid_at: 'date',
-  note: 'text',
-  other: 'text',
-  reserve_1: 'text',
-  reserve_2: 'text',
-  reserve_3: 'text',
+  date: 'date', recipient: 'text', supplier: 'text', city: 'text',
+  carrier: 'text', overage: 'bool', trip_paid_at: 'date',
+  note: 'text', other: 'text',
+  reserve_1: 'text', reserve_2: 'text', reserve_3: 'text',
 }
 const MAX_TEXT = 2000
+const FIELD_KEYS = Object.keys(FIELDS)
+const RETURNING = 'RETURNING id, ' + FIELD_KEYS.join(', ')
+const RESERVE = ['reserve_1', 'reserve_2', 'reserve_3']
+const CANCEL_MARK = 'ОТМЕНЕНА'
+const isEmptyVal = (k, v) => FIELDS[k] === 'bool' ? !v : v == null || String(v).trim() === ''
 
-// свежие права из БД, а не из сессии
-async function requireUser(req, res, next) {
-  const id = req.session?.user?.id
-  if (!id) return res.status(401).json({ message: 'Не авторизован' })
-  try {
-    const { rows } = await pool.query(
-      `SELECT id, username, role, edit_until,
-              (edit_until IS NOT NULL AND edit_until >= CURRENT_DATE) AS edit_active
-       FROM users WHERE id = $1`,
-      [id]
-    )
-    if (!rows[0]) return res.status(401).json({ message: 'Не авторизован' })
-    req.user = rows[0]
-    next()
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ message: 'Ошибка сервера' })
+function shipmentDateValid(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false
+  const d = new Date(value + 'T00:00:00Z')
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value
+}
+
+function validate(key, value) {
+  const type = FIELDS[key]
+  if (type === 'bool') return typeof value === 'boolean' ? null : `Поле «${key}» должно быть true/false`
+  if (value === null) return null
+  if (type === 'date') return shipmentDateValid(value) ? null : `Поле «${key}» содержит неверную дату`
+  if (typeof value !== 'string') return `Поле «${key}» должно быть строкой`
+  if (value.length > MAX_TEXT) return `Поле «${key}» слишком длинное`
+  return null
+}
+
+function shipmentError(status, message) {
+  throw Object.assign(new Error(message), { status })
+}
+
+function shipmentHandler(action) {
+  return async (req, res, next) => {
+    try {
+      await action(req, res, next)
+    } catch (err) {
+      if ([400, 401, 403, 404, 409].includes(err.status))
+        return res.status(err.status).json({ message: err.message })
+      if (err.code === '23502') return res.status(400).json({ message: 'Заполните обязательные поля' })
+      console.error('Ошибка API рейсов', err.code || err.name)
+      res.status(500).json({ message: 'Ошибка сервера' })
+    }
   }
 }
+
+// Получаем права заново. Для сравнения дат используем строки ГГГГ-ММ-ДД.
+const requireUser = shipmentHandler(async (req, res, next) => {
+  const id = req.session?.user?.id
+  if (!id) shipmentError(401, 'Не авторизован')
+  const { rows } = await pool.query(
+    `SELECT id, username, role, to_char(edit_until, 'YYYY-MM-DD') AS edit_until,
+            (edit_until IS NOT NULL AND edit_until >= CURRENT_DATE) AS edit_active
+     FROM users WHERE id = $1`, [id])
+  if (!rows[0]) shipmentError(401, 'Не авторизован')
+  req.user = rows[0]
+  next()
+})
 
 app.get('/me', requireUser, (req, res) => {
   const { username, role, edit_until, edit_active } = req.user
   res.json({ username, role, edit_until, edit_active })
 })
 
-// возвращает строку с ошибкой или null
-function validate(key, value) {
-  const type = FIELDS[key]
-
-  if (type === 'bool') {
-    return typeof value === 'boolean' ? null : `Поле «${key}» должно быть true/false`
-  }
-  if (value === null) return null // очистка ячейки
-
-  if (type === 'date') {
-    return isRealDate(value) ? null : `Поле «${key}»: неверная дата`
-  }
-  if (typeof value !== 'string') return `Поле «${key}» должно быть строкой`
-  if (value.length > MAX_TEXT) return `Поле «${key}» слишком длинное`
-  return null
+function shipmentId(raw) {
+  const id = Number(raw)
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) shipmentError(400, 'Некорректный id')
+  return id
 }
-app.delete('/shipments/:id', requireUser, async (req, res) => {
-  const id = Number(req.params.id)
-  if (!Number.isInteger(id)) return res.status(400).json({ message: 'Некорректный id' })
 
-  const { role, edit_until } = req.user
-  let sql = 'DELETE FROM shipments WHERE id = $1'
-  const params = [id]
+function shipmentKeys(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    shipmentError(400, 'Тело запроса должно быть объектом')
+  const keys = Object.keys(body)
+  const unknown = keys.filter(k => !Object.hasOwn(FIELDS, k))
+  if (unknown.length) shipmentError(400, 'Нельзя менять: ' + unknown.join(', '))
+  for (const k of keys) {
+    const error = validate(k, body[k])
+    if (error) shipmentError(400, error)
+  }
+  return keys
+}
+
+async function createShipment(db, body, user) {
+  const { role, edit_until, id } = user
+  if (!['admin', 'temp-admin', 'ai'].includes(role)) shipmentError(403, 'Нет прав на создание')
+  const keys = shipmentKeys(body)
+  const filled = keys.filter(k => !isEmptyVal(k, body[k]))
+  if (!filled.length) shipmentError(400, 'Пустая строка')
+
   if (role === 'temp-admin') {
-    if (!edit_until) return res.status(403).json({ message: 'Нет прав на удаление' })
+    if (!edit_until) shipmentError(403, 'Нет прав на редактирование')
+    if (body.overage === true) shipmentError(403, 'Менять «Перебрали» нельзя')
+    if (!body.date || body.date <= edit_until) shipmentError(403, 'Укажите дату позже ' + edit_until)
+  }
+  if (role === 'ai') {
+    if (!filled.includes('date')) shipmentError(400, 'Укажите дату рейса')
+    if (body.overage === true || body.trip_paid_at != null)
+      shipmentError(403, 'AI не может ставить отметки об оплате и переборе')
+    if (RESERVE.some(k => body[k]?.trim().toUpperCase() === CANCEL_MARK))
+      shipmentError(400, 'Для отмены используйте отдельную операцию')
+  }
+
+  const data = { overage: false, ...Object.fromEntries(filled.map(k => [k, body[k]])) }
+  const cols = Object.keys(data)
+  const values = [...Object.values(data), id]
+  // Проверка в самом INSERT по времени Самары, в том числе при замене.
+  const condition = role === 'ai'
+    ? `WHERE $${cols.indexOf('date') + 1}::date >= (clock_timestamp() AT TIME ZONE 'Europe/Samara')::date`
+    : ''
+  const { rows } = await db.query(
+    `INSERT INTO shipments (${cols.map(k => '"' + k + '"').join(', ')}, created_by)
+     SELECT ${values.map((_, i) => '$' + (i + 1)).join(', ')}
+     ${condition} ${RETURNING}`, values)
+  if (!rows[0]) shipmentError(403, 'Создавать рейсы можно только на сегодня и позже')
+  return rows[0]
+}
+
+app.post('/shipments', requireUser, shipmentHandler(async (req, res) => {
+  const row = await createShipment(pool, req.body, req.user)
+  res.status(201).json(row)
+}))
+
+async function shipmentMissing(id) {
+  const result = await pool.query('SELECT 1 FROM shipments WHERE id = $1', [id])
+  if (result.rowCount) shipmentError(403, 'Эта запись закрыта для редактирования')
+  shipmentError(404, 'Запись не найдена')
+}
+
+app.delete('/shipments/:id', requireUser, shipmentHandler(async (req, res) => {
+  const id = shipmentId(req.params.id)
+  const { role, edit_until } = req.user
+  const params = [id]
+  let sql = 'DELETE FROM shipments WHERE id = $1'
+  if (role === 'temp-admin' && edit_until) {
     sql += ' AND date > $2::date'
     params.push(edit_until)
-  } else if (role !== 'admin') {
-    return res.status(403).json({ message: 'Нет прав на удаление' })
-  }
+  } else if (role !== 'admin') shipmentError(403, 'Нет прав на удаление')
+  const result = await pool.query(sql, params)
+  if (!result.rowCount) return shipmentMissing(id)
+  res.json({ deleted: true })
+}))
 
-  try {
-    const r = await pool.query(sql, params)
-    if (!r.rowCount) {
-      const exists = await pool.query('SELECT 1 FROM shipments WHERE id = $1', [id])
-      return exists.rows.length
-        ? res.status(403).json({ message: 'Эта запись закрыта для редактирования' })
-        : res.status(404).json({ message: 'Запись не найдена' })
-    }
-    res.json({ deleted: true })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ message: 'Ошибка сервера' })
-  }
-})
-const FIELD_KEYS = Object.keys(FIELDS)
-const isEmptyVal = (k, v) => (FIELDS[k] === 'bool' ? !v : v == null || String(v).trim() === '')
-const RETURNING = `RETURNING id, date, recipient, supplier, city, carrier, overage, trip_paid_at,
-                   note, other, reserve_1, reserve_2, reserve_3`
-app.post('/shipments', requireUser, async (req, res) => {
-  const { role, edit_until, id: userId } = req.user
-  if (role !== 'admin' && role !== 'temp-admin') {
-    return res.status(403).json({ message: 'Нет прав на редактирование' })
-  }
-
-  const body = req.body
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return res.status(400).json({ message: 'Тело запроса должно быть объектом' })
-  }
-  const keys = Object.keys(body)
-  const unknown = keys.filter((k) => !Object.hasOwn(FIELDS, k))
-  if (unknown.length) return res.status(400).json({ message: `Нельзя менять: ${unknown.join(', ')}` })
-
-  for (const k of keys) {
-    const err = validate(k, body[k])
-    if (err) return res.status(400).json({ message: err })
-  }
-
-  const filled = keys.filter((k) => !isEmptyVal(k, body[k]))
-  if (!filled.length) return res.status(400).json({ message: 'Пустая строка' })
-
-  if (role === 'temp-admin') {
-    if (!edit_until) return res.status(403).json({ message: 'Нет прав на редактирование' })
-    if (body.overage === true) return res.status(403).json({ message: 'Менять «Перебрали» нельзя' })
-    if (!body.date || body.date <= edit_until) {
-      return res.status(403).json({ message: 'Укажите дату позже ' + edit_until })
-    }
-  }
-
-  const data = { overage: false, ...Object.fromEntries(filled.map((k) => [k, body[k]])) }
-  const cols = Object.keys(data)
-  try {
-    const { rows } = await pool.query(
-      `INSERT INTO shipments (${cols.map((c) => `"${c}"`).join(', ')}, created_by)
-       VALUES (${cols.map((_, i) => `$${i + 1}`).join(', ')}, $${cols.length + 1})
-       ${RETURNING}`,
-      [...cols.map((c) => data[c]), userId]
-    )
-    res.status(201).json(rows[0])
-  } catch (err) {
-    if (err.code === '23502') return res.status(400).json({ message: 'Заполните обязательное поле (например, дату)' })
-    console.error(err)
-    res.status(500).json({ message: 'Ошибка сервера' })
-  }
-})
-
-app.patch('/shipments/:id', requireUser, async (req, res) => {
-  const id = Number(req.params.id)
-  if (!Number.isInteger(id)) return res.status(400).json({ message: 'Некорректный id' })
-
-  const body = req.body
-  if (!body || typeof body !== 'object' || Array.isArray(body)) {
-    return res.status(400).json({ message: 'Тело запроса должно быть объектом' })
-  }
-  const keys = Object.keys(body)
-  if (!keys.length) return res.status(400).json({ message: 'Нечего сохранять' })
-
-  // 1) только поля из белого списка (id, created_by и т.п. сюда не попадут)
-  const unknown = keys.filter((k) => !Object.hasOwn(FIELDS, k))
-  if (unknown.length) return res.status(400).json({ message: `Нельзя менять: ${unknown.join(', ')}` })
-
-  // 2) права по роли
-  const RESERVE = ['reserve_1', 'reserve_2', 'reserve_3']
-  const onlyReserve = keys.every((k) => RESERVE.includes(k)) // «Доп.» может менять любой авторизованный
+app.patch('/shipments/:id', requireUser, shipmentHandler(async (req, res) => {
   const { role, edit_until } = req.user
+  // Для AI запрет действует и на Доп.
+  if (role === 'ai') shipmentError(403, 'AI не может редактировать рейсы')
+  const id = shipmentId(req.params.id)
+  const body = req.body
+  const keys = shipmentKeys(body)
+  if (!keys.length) shipmentError(400, 'Нечего сохранять')
+  const onlyReserve = keys.every(k => RESERVE.includes(k))
   const isTemp = role === 'temp-admin' && !onlyReserve
-
-  if (!onlyReserve) {
-    if (role === 'temp-admin') {
-      if (!edit_until) return res.status(403).json({ message: 'Нет прав на редактирование' })
-      if (keys.includes('overage')) return res.status(403).json({ message: 'Менять «Перебрали» нельзя' })
-    } else if (role !== 'admin') {
-      return res.status(403).json({ message: 'Нет прав на редактирование' })
-    }
-  }
-
-  // 3) валидация значений
-  for (const k of keys) {
-    const err = validate(k, body[k])
-    if (err) return res.status(400).json({ message: err })
-  }
-
-  if (isTemp && 'date' in body && (body.date === null || body.date <= edit_until)) {
-    return res.status(403).json({ message: 'Дата должна быть позже ' + edit_until })
-  }
+  if (isTemp) {
+    if (!edit_until) shipmentError(403, 'Нет прав на редактирование')
+    if (keys.includes('overage')) shipmentError(403, 'Менять «Перебрали» нельзя')
+    if (keys.includes('date') && (!body.date || body.date <= edit_until))
+      shipmentError(403, 'Дата должна быть позже ' + edit_until)
+  } else if (!onlyReserve && role !== 'admin') shipmentError(403, 'Нет прав на редактирование')
 
   const sets = keys.map((k, i) => `"${k}" = $${i + 1}`)
-  const values = keys.map((k) => body[k])
-  values.push(id)
+  const values = [...keys.map(k => body[k]), id]
   let where = `id = $${values.length}`
   if (isTemp) {
     values.push(edit_until)
     where += ` AND date > $${values.length}::date`
   }
+  const { rows } = await pool.query(
+    `UPDATE shipments SET ${sets.join(', ')} WHERE ${where} ${RETURNING}`, values)
+  if (!rows[0]) return shipmentMissing(id)
+  res.json(rows[0])
+}))
+
+// {} — только отмена. { "replacement": { ... } } — отмена и новый рейс.
+// Исходный рейс может быть любой даты и любого автора.
+app.post('/shipments/:id/cancel', requireUser, shipmentHandler(async (req, res) => {
+  if (req.user.role !== "ai") shipmentError(403, "Только для роли ai")
+  const id = shipmentId(req.params.id)
+  const body = req.body === undefined ? {} : req.body
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).some(k => k !== 'replacement')) shipmentError(400, 'Допустимо только поле replacement')
+  const db = await pool.connect()
+  let broken = false
   try {
-    const { rows } = await pool.query(
-      `UPDATE shipments SET ${sets.join(', ')} WHERE ${where}
-       RETURNING id, date, recipient, supplier, city, carrier, overage, trip_paid_at,
-                 note, other, reserve_1, reserve_2, reserve_3`,
-      values
-    )
-    if (!rows[0]) {
-      const exists = await pool.query('SELECT 1 FROM shipments WHERE id = $1', [id])
-      return exists.rows.length
-        ? res.status(403).json({ message: 'Эта запись закрыта для редактирования' })
-        : res.status(404).json({ message: 'Запись не найдена' })
-    }
-    res.json(rows[0])
-  } catch (err) {
-    if (err.code === '23502') return res.status(400).json({ message: 'Это поле нельзя оставить пустым' })
-    console.error(err)
-    res.status(500).json({ message: 'Ошибка сервера' })
+    await db.query('BEGIN')
+    const { rows: [old] } = await db.query(
+      'SELECT reserve_1, reserve_2, reserve_3 FROM shipments WHERE id = $1 FOR UPDATE', [id])
+    if (!old) shipmentError(404, 'Рейс не найден')
+    if (RESERVE.some(k => old[k]?.trim().toUpperCase() === CANCEL_MARK))
+      shipmentError(409, 'Рейс уже отменён')
+    const key = RESERVE.find(k => isEmptyVal(k, old[k]))
+    if (!key) shipmentError(409, 'Нет свободной колонки Доп.')
+    const { rows: [cancelled] } = await db.query(
+      `UPDATE shipments SET ${key} = $1 WHERE id = $2 ${RETURNING}`, [CANCEL_MARK, id])
+    const replacement = Object.hasOwn(body, "replacement") ? await createShipment(db, body.replacement, req.user) : null
+    await db.query('COMMIT')
+    res.json({ cancelled, replacement })
+  } catch (e) {
+    try { await db.query('ROLLBACK') } catch { broken = true }
+    throw e
+  } finally {
+    db.release(broken)
   }
-})
+}))
 app.post('/deleteEmptyStrings', requireUser, async (req, res) => {
   try {
     const r = await pool.query(`
@@ -407,6 +406,6 @@ pool.query('SELECT NOW()')
     console.error("🔴 DB ERROR",err.message)
     process.exit(1)
 })
-app.listen(process.env.PORT,()=>{
+app.listen(process.env.PORT, '127.0.0.1', () => {
     console.log("🟢 SERVER STARTED")
 })

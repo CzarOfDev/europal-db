@@ -20,7 +20,7 @@ export default function EditUntilModal({ user, onClose, onSaved }) {
     setSaving(true)
     setError('')
     try {
-      const res = await fetch(`http://localhost:3000/users/${user.id}/edit-until`, {
+      const res = await fetch(`/api/users/${user.id}/edit-until`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },

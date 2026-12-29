@@ -2,7 +2,7 @@ import {
   createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { DataSheetGrid, keyColumn, textColumn, checkboxColumn, createTextColumn } from 'react-datasheet-grid'
+import { DynamicDataSheetGrid as DataSheetGrid, keyColumn, textColumn, checkboxColumn, createTextColumn } from 'react-datasheet-grid'
 import 'react-datasheet-grid/dist/style.css'
 import './ShipmentsTable.css'
 
@@ -14,7 +14,20 @@ const RESERVE_FIELDS = ['reserve_1', 'reserve_2', 'reserve_3']
 const FIELD_KEYS = ['date', 'recipient', 'supplier', 'city', 'carrier', 'overage',
   'trip_paid_at', 'note', 'other', 'reserve_1', 'reserve_2', 'reserve_3']
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
-
+const DEFAULT_WIDTHS = {
+  date: 100,
+  recipient: 110,
+  supplier: 160,
+  city: 130,
+  carrier: 320,
+  overage: 130,
+  trip_paid_at: 140,
+  note: 220,
+  other: 140,
+  reserve_1: 140,
+  reserve_2: 140,
+  reserve_3: 140,
+}
 /* ---------- утилиты ---------- */
 
 async function api(path, options) {
@@ -206,7 +219,22 @@ function FilterHeader({ field, title, kind }) {
   const from = filter?.from ?? ''
   const to = filter?.to ?? ''
   const isFiltered = isFilterActive(filter)
+const drag = useRef(null)
 
+const startResize = (e) => {
+  if (e.button !== 0) return
+  e.preventDefault()
+  e.stopPropagation()
+  e.currentTarget.setPointerCapture(e.pointerId) // все события идут в ручку
+  drag.current = { x: e.clientX, width: ctx.widths[field] }
+}
+
+const onResize = (e) => {
+  if (!drag.current) return
+  ctx.resizeColumn(field, drag.current.width + e.clientX - drag.current.x)
+}
+
+const stopResize = () => { drag.current = null }
   const values = !isOpen ? []
     : kind === 'date' ? ctx.getMonths(field)
     : kind === 'bool' ? ['true', 'false']
@@ -263,15 +291,25 @@ function FilterHeader({ field, title, kind }) {
 
   return (
     <>
+    <div
+      ref={headerRef}
+      style={{ ...S.header, cursor: 'pointer' }}
+      title="Фильтр"
+      onClick={() => { updatePosition(); ctx.toggleFilter(field) }}
+    >
+      <span>{title}</span>
+      <span style={S.button(isFiltered)}>▼</span>
       <div
-        ref={headerRef}
-        style={{ ...S.header, cursor: 'pointer' }}
-        title="Фильтр"
-        onClick={() => { updatePosition(); ctx.toggleFilter(field) }}
-      >
-        <span>{title}</span>
-        <span style={S.button(isFiltered)}>▼</span>
-      </div>
+        className="col-resizer"
+        title="Изменить ширину колонки"
+        onPointerDown={startResize}
+        onPointerMove={onResize}
+        onPointerUp={stopResize}
+        onLostPointerCapture={stopResize}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
+      />
+    </div>
 
       {isOpen && createPortal(
         <div
@@ -336,6 +374,7 @@ function FilterHeader({ field, title, kind }) {
 
           <button type="button" onClick={() => ctx.toggleFilter(field)}>Закрыть</button>
         </div>,
+        
         document.body
       )}
     </>
@@ -529,7 +568,7 @@ const dateColumn = {
   component: DateInput,
 }
 
-const col = (key, base, title, basis, grow = 0, disabled = true) => ({
+const col = (key, base, title, basis, grow, disabled = true) => ({
   ...keyColumn(key, base),
   title: (
     <FilterHeader
@@ -539,8 +578,9 @@ const col = (key, base, title, basis, grow = 0, disabled = true) => ({
     />
   ),
   basis,
-  minWidth: basis,
-  grow,
+  minWidth: 70,
+  maxWidth: 2000,
+  grow: 0,
   shrink: 0,
   disabled,
 })
@@ -565,6 +605,24 @@ export default function ShipmentsTable() {
   const buffer = useRef(new Map())  // id -> накопленные изменения
 
   /* --- фильтры --- */
+  const [widths, setWidths] = useState(() => {
+  try {
+    return { ...DEFAULT_WIDTHS, ...JSON.parse(localStorage.getItem('shipments-widths')) }
+  } catch {
+    return DEFAULT_WIDTHS
+  }
+})
+
+useEffect(() => {
+  localStorage.setItem('shipments-widths', JSON.stringify(widths))
+}, [widths])
+
+  const resizeColumn = useCallback((key, width) => {
+    setWidths((prev) => ({
+      ...prev,
+      [key]: Math.max(70, width),
+    }))
+  }, [])
 
   const setColumnFilter = useCallback((key, patch) => {
     setFilters((prev) => ({
@@ -594,6 +652,8 @@ export default function ShipmentsTable() {
     filters,
     openFilter,
     setColumnFilter,
+    widths,
+    resizeColumn,
     toggleFilter,
     getValues: (key) => [...new Set(
       rows.filter((r) => r.id).map((r) => cellValue(r, key)).filter((v) => v !== '')
@@ -602,7 +662,7 @@ export default function ShipmentsTable() {
     getMonths: (key) => [...new Set(
       rows.filter((r) => r.id).map((r) => (r[key] ? String(r[key]).slice(0, 7) : ''))
     )].sort().reverse(),
-  }), [filters, openFilter, rows, setColumnFilter, toggleFilter])
+  }), [filters, openFilter, rows, setColumnFilter, toggleFilter, widths, resizeColumn])
 
   /* --- подсказки --- */
 
@@ -665,21 +725,21 @@ export default function ShipmentsTable() {
   const columns = useMemo(() => {
     const d = (field) => ({ rowData }) => !canEdit(field, rowData)
     return [
-      col('date', dateColumn, 'Дата', 100, 0, d('date')),
-      col('recipient', autoColumn('recipient', optionsRef), 'Получатель', 110, 0, d('recipient')),
-      col('supplier', autoColumn('supplier', optionsRef), 'Поставщик', 160, 1, d('supplier')),
-      col('city', autoColumn('city', optionsRef), 'Город', 130, 1, d('city')),
-      col('carrier', autoColumn('carrier', optionsRef), 'ФИО, телефон', 320, 3, d('carrier')),
-      col('overage', checkboxColumn, 'Перебрали', 130, 0, d('overage')),
-      col('trip_paid_at', dateColumn, 'Дата оплаты рейса', 140, 0, d('trip_paid_at')),
-      col('note', textColumn, 'Примечание', 220, 2, d('note')),
-      col('other', textColumn, 'Прочее', 140, 1, d('other')),
-      col('reserve_1', textColumn, 'Доп. 1', 140, 1, d('reserve_1')),
-      col('reserve_2', textColumn, 'Доп. 2', 140, 1, d('reserve_2')),
-      col('reserve_3', textColumn, 'Доп. 3', 140, 1, d('reserve_3')),
+      col('date', dateColumn, 'Дата', widths.date, 0, d('date')),
+      col('recipient', autoColumn('recipient', optionsRef), 'Получатель', widths.recipient, 0, d('recipient')),
+      col('supplier', autoColumn('supplier', optionsRef), 'Поставщик', widths.supplier, 0, d('supplier')),
+      col('city', autoColumn('city', optionsRef), 'Город', widths.city, 0, d('city')),
+      col('carrier', autoColumn('carrier', optionsRef), 'ФИО, телефон', widths.carrier, 0, d('carrier')),
+      col('overage', checkboxColumn, 'Перебрали', widths.overage, 0, d('overage')),
+      col('trip_paid_at', dateColumn, 'Дата оплаты рейса', widths.trip_paid_at, 0, d('trip_paid_at')),
+      col('note', textColumn, 'Примечание', widths.note, 0, d('note')),
+      col('other', textColumn, 'Прочее', widths.other, 0, d('other')),
+      col('reserve_1', textColumn, 'Доп. 1', widths.reserve_1, 0, d('reserve_1')),
+      col('reserve_2', textColumn, 'Доп. 2', widths.reserve_2, 0, d('reserve_2')),
+      col('reserve_3', textColumn, 'Доп. 3', widths.reserve_3, 1, d('reserve_3')),
     ]
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me])
+  }, [me,widths])
 
   /* --- сохранение --- */
 
