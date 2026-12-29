@@ -122,3 +122,23 @@
   font-size: 13px;
   text-align: center;
 }
+.shipments .dsg-cell-header-container {
+  flex: 1;
+  min-width: 0;
+}
+
+.col-resizer {
+  position: absolute; /* отсчитывается от самой ячейки .dsg-cell */
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  border-right: 2px solid transparent;
+}
+
+.col-resizer:hover,
+.col-resizer:active {
+  border-right-color: #1a73e8;
+}
